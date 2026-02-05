@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Jogo 3D Multiplayer Firebase</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+
+<style>
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+  touch-action: none;
+}
+
+/* JOYSTICK */
+#joystick {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  width: 120px;
+  height: 120px;
+  background: rgba(255,255,255,0.2);
+  border-radius: 50%;
+}
+
+#stick {
+  position: absolute;
+  width: 50px;
+  height: 50px;
+  background: rgba(255,255,255,0.6);
+  border-radius: 50%;
+  left: 35px;
+  top: 35px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="joystick">
+  <div id="stick"></div>
+</div>
+
+<!-- THREE.JS -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js"></script>
+
+<!-- FIREBASE -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+/* ================= FIREBASE CONFIG ================= */
+/* 👇 COLE SUAS CONFIGURAÇÕES AQUI 👇 */
+const firebaseConfig = {
+  apiKey: "SUA_API_KEY",
+  authDomain: "SEU_AUTH_DOMAIN",
+  databaseURL: "SUA_DATABASE_URL",
+  projectId: "SEU_PROJECT_ID",
+  storageBucket: "SEU_STORAGE_BUCKET",
+  messagingSenderId: "SEU_MESSAGING_ID",
+  appId: "SEU_APP_ID"
+};
+
+firebase.initializeApp(firebaseConfig);
+const database = firebase.database();
+const playersRef = database.ref("players");
+
+/* ================= PLAYER ID ================= */
+const playerId = "player_" + Math.random().toString(36).substr(2, 9);
+
+/* ================= THREE.JS ================= */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x202020);
+
+const camera = new THREE.PerspectiveCamera(
+  75,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  1000
+);
+camera.position.set(0, 5, 8);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+/* LUZ */
+const light = new THREE.DirectionalLight(0xffffff, 1);
+light.position.set(5, 10, 5);
+scene.add(light);
+
+/* CHÃO */
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(50, 50),
+  new THREE.MeshStandardMaterial({ color: 0x555555 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.5;
+scene.add(floor);
+
+/* SEU CUBO */
+const cube = new THREE.Mesh(
+  new THREE.BoxGeometry(),
+  new THREE.MeshStandardMaterial({ color: 0x00ff00 })
+);
+scene.add(cube);
+
+/* OUTROS JOGADORES */
+let otherPlayers = {};
+
+/* ================= JOYSTICK ================= */
+const joystick = document.getElementById("joystick");
+const stick = document.getElementById("stick");
+
+let joyX = 0;
+let joyY = 0;
+let dragging = false;
+
+joystick.addEventListener("touchstart", () => dragging = true);
+
+document.addEventListener("touchend", () => {
+  dragging = false;
+  joyX = 0;
+  joyY = 0;
+  stick.style.left = "35px";
+  stick.style.top = "35px";
+});
+
+joystick.addEventListener("touchmove", (e) => {
+  if (!dragging) return;
+
+  const rect = joystick.getBoundingClientRect();
+  const touch = e.touches[0];
+
+  let x = touch.clientX - rect.left - 60;
+  let y = touch.clientY - rect.top - 60;
+
+  const dist = Math.min(40, Math.sqrt(x*x + y*y));
+  const angle = Math.atan2(y, x);
+
+  joyX = Math.cos(angle) * dist / 40;
+  joyY = Math.sin(angle) * dist / 40;
+
+  stick.style.left = 35 + joyX * 40 + "px";
+  stick.style.top = 35 + joyY * 40 + "px";
+});
+
+/* ================= MULTIPLAYER ================= */
+playersRef.on("value", (snapshot) => {
+  const players = snapshot.val() || {};
+
+  for (let id in players) {
+    if (id === playerId) continue;
+
+    if (!otherPlayers[id]) {
+      const p = new THREE.Mesh(
+        new THREE.BoxGeometry(),
+        new THREE.MeshStandardMaterial({ color: 0xff0000 })
+      );
+      scene.add(p);
+      otherPlayers[id] = p;
+    }
+
+    otherPlayers[id].position.x = players[id].x;
+    otherPlayers[id].position.z = players[id].z;
+  }
+});
+
+/* ================= LOOP ================= */
+function animate() {
+  requestAnimationFrame(animate);
+
+  cube.position.x += joyX * 0.1;
+  cube.position.z += joyY * 0.1;
+
+  playersRef.child(playerId).set({
+    x: cube.position.x,
+    z: cube.position.z
+  });
+
+  renderer.render(scene, camera);
+}
+animate();
+
+/* ================= CLEANUP ================= */
+window.addEventListener("beforeunload", () => {
+  playersRef.child(playerId).remove();
+});
+
+/* ================= RESIZE ================= */
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+
+</body>
+</html>
